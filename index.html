@@ -1,270 +1,292 @@
-import math as m
-import random as r
-import turtle as t
-import tkinter.font as tkf
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ISHA Heart</title>
+<style>
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #060208;
+    overflow: hidden;
+  }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  canvas {
+    width: min(100vw, 100vh);
+    height: min(100vw, 100vh);
+    display: block;
+  }
+</style>
+</head>
+<body>
+<canvas id="c" width="800" height="800"></canvas>
 
-SC = 21
-OY = 20
-DURATION = 10
-TICK = 16
-ANIM = 42
-LIFT = 34
-GAP = 7
-SIZES = (9, 10, 11, 12)
-FONT = "Arial"
-BG = "#060208"
+<script>
+(function () {
+  var PHRASES  = ["ISHA"];
+  var SIZES    = [10, 11, 12, 13];
+  var SC       = 21;
+  var OY       = 20;
+  var DURATION = 10;
+  var TICK     = 16;
+  var ANIM     = 42;
+  var LIFT     = 34;
+  var GAP      = 7;
+  var FONT     = "Arial";
+  var BG       = "#060208";
+  var SIZE     = 800;
 
-s = t.Screen()
-s.setup(800, 800)
-s.bgcolor(BG)
-s.title("Love Heart")
-s.tracer(0)
+  var cvs = document.getElementById("c");
+  var ctx = cvs.getContext("2d");
+  var dpr = Math.min(window.devicePixelRatio || 1, 3);
+  cvs.width = SIZE * dpr;
+  cvs.height = SIZE * dpr;
+  ctx.scale(dpr, dpr);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
 
-cv = s.getcanvas()
-rng = r.Random(11)
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  var rnd = mulberry32(11);
+  function uniform(a, b) { return a + (b - a) * rnd(); }
+  function choice(arr) { return arr[Math.floor(rnd() * arr.length)]; }
+  function shuffle(arr) {
+    for (var i = arr.length - 1; i > 0; i--) {
+      var j = Math.floor(rnd() * (i + 1));
+      var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+    }
+  }
 
-PHRASES = [
-    "ISHA",
-]
+  function fontStr(size) { return "bold " + size + "px " + FONT; }
+  function measure(text, size) {
+    ctx.font = fontStr(size);
+    return ctx.measureText(text).width;
+  }
+  function clamp(v) { return Math.max(0, Math.min(1, v)); }
+  function mix(a, b, k) {
+    return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  }
+  function dim(c, k) { return [c[0] * k, c[1] * k, c[2] * k]; }
+  function rgb(c) {
+    return "rgb(" + Math.round(clamp(c[0]) * 255) + "," +
+                    Math.round(clamp(c[1]) * 255) + "," +
+                    Math.round(clamp(c[2]) * 255) + ")";
+  }
+  var BGC = [parseInt(BG.substr(1, 2), 16) / 255,
+             parseInt(BG.substr(3, 2), 16) / 255,
+             parseInt(BG.substr(5, 2), 16) / 255];
+  var FLASH = [1.0, 0.78, 0.78];
 
-_fonts = {}
+  function heart(a) {
+    var x = 16 * Math.pow(Math.sin(a), 3);
+    var y = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
+    return [x * SC, y * SC + OY];
+  }
 
+  var POLY = [];
+  for (var i = 0; i < 720; i++) POLY.push(heart(2 * Math.PI * i / 720));
+  var EDGES = POLY.map(function (p, i) { return [p, POLY[(i + 1) % POLY.length]]; });
+  var YMAX = Math.max.apply(null, POLY.map(function (p) { return p[1]; }));
+  var YMIN = Math.min.apply(null, POLY.map(function (p) { return p[1]; }));
+  var CY = (YMAX + YMIN) / 2;
 
-def font_for(size):
-    if size not in _fonts:
-        _fonts[size] = tkf.Font(
-            root=cv, family=FONT, size=size, weight="bold"
-        )
-    return _fonts[size]
+  function spans(y) {
+    var xs = [];
+    EDGES.forEach(function (e) {
+      var x1 = e[0][0], y1 = e[0][1], x2 = e[1][0], y2 = e[1][1];
+      if ((y1 <= y && y < y2) || (y2 <= y && y < y1)) {
+        xs.push(x1 + (y - y1) * (x2 - x1) / (y2 - y1));
+      }
+    });
+    xs.sort(function (a, b) { return a - b; });
+    var out = [];
+    for (var k = 0; k + 1 < xs.length; k += 2) out.push([xs[k], xs[k + 1]]);
+    return out;
+  }
 
+  function intersect(A, B) {
+    var out = [];
+    A.forEach(function (a) {
+      B.forEach(function (b) {
+        var lo = Math.max(a[0], b[0]), hi = Math.min(a[1], b[1]);
+        if (hi - lo > 14) out.push([lo, hi]);
+      });
+    });
+    return out;
+  }
 
-def heart(a):
-    x = 16 * (m.sin(a) ** 3)
-    y = (
-        13 * m.cos(a)
-        - 5 * m.cos(2 * a)
-        - 2 * m.cos(3 * a)
-        - m.cos(4 * a)
-    )
-    return x * SC, y * SC + OY
+  function mathDist(x, y) {
+    return Math.hypot(x / (16 * SC), (y - CY) / (14.5 * SC));
+  }
 
+  var queue = [];
+  function nextPhrase() {
+    if (!queue.length) {
+      queue = PHRASES.slice();
+      shuffle(queue);
+    }
+    return queue.shift();
+  }
 
-def hx(c):
-    return "#%02x%02x%02x" % tuple(
-        int(max(0, min(1, v)) * 255) for v in c
-    )
+  function build() {
+    var maxSize = Math.max.apply(null, SIZES);
+    var rowH = Math.ceil(maxSize * 1.2) + 4;
+    var half = rowH / 2;
+    var placed = [];
 
+    var y = YMAX - half;
+    while (y > YMIN + half) {
+      var row = intersect(spans(y + half), spans(y - half));
 
-def mix(a, b, k):
-    return tuple(p + (q - p) * k for p, q in zip(a, b))
+      row.forEach(function (seg) {
+        var lo = seg[0] + 4, hi = seg[1] - 4;
+        var cur = lo + uniform(0, 8);
+        var line = [];
 
+        while (true) {
+          var fit = null;
+          for (var t = 0; t < 10; t++) {
+            var text = nextPhrase();
+            var size = choice(SIZES);
+            var w = measure(text, size);
+            if (cur + w <= hi) { fit = { text: text, size: size, w: w }; break; }
+          }
+          if (!fit) break;
+          line.push({ x: cur + fit.w / 2, text: fit.text, size: fit.size, w: fit.w });
+          cur += fit.w + GAP;
+        }
 
-def dim(c, k):
-    return tuple(v * k for v in c)
+        if (!line.length) return;
 
+        if (line.length > 1) {
+          var last = line[line.length - 1];
+          var left = hi - (last.x + last.w / 2);
+          line.forEach(function (it, idx) { it.x += left * idx / (line.length - 1); });
+        } else {
+          line[0].x = (lo + hi) / 2;
+        }
 
-POLY = [heart(2 * m.pi * i / 720) for i in range(720)]
-EDGES = list(zip(POLY, POLY[1:] + POLY[:1]))
-YMAX = max(p[1] for p in POLY)
-YMIN = min(p[1] for p in POLY)
-CY = (YMAX + YMIN) / 2
+        line.forEach(function (it, idx) {
+          var edge = idx === 0 || idx === line.length - 1;
+          placed.push({ x: it.x, y: y, text: it.text, size: it.size, edge: edge });
+        });
+      });
 
+      y -= rowH;
+    }
 
-def spans(y):
-    xs = []
-    for (x1, y1), (x2, y2) in EDGES:
-        if (y1 <= y < y2) or (y2 <= y < y1):
-            xs.append(x1 + (y - y1) * (x2 - x1) / (y2 - y1))
-    xs.sort()
-    return list(zip(xs[0::2], xs[1::2]))
+    var wine = [0.58, 0.0, 0.09];
+    var crimson = [0.90, 0.05, 0.14];
+    var blood = [0.98, 0.10, 0.16];
+    placed.forEach(function (p) {
+      var rad = Math.min(1.0, mathDist(p.x, p.y));
+      var base = mix(wine, crimson, 0.25 + 0.75 * rad);
+      base = mix(base, blood, uniform(0, 0.35) + (p.edge ? 0.3 : 0));
+      p.color = base.map(function (v) { return Math.min(1, v); });
+      p.rad = rad;
+    });
 
+    var edges = placed.filter(function (p) { return p.edge; });
+    var inner = placed.filter(function (p) { return !p.edge; });
+    var TWO_PI = 2 * Math.PI;
+    edges.sort(function (a, b) {
+      var aa = ((Math.atan2(a.x, a.y - CY) % TWO_PI) + TWO_PI) % TWO_PI;
+      var bb = ((Math.atan2(b.x, b.y - CY) % TWO_PI) + TWO_PI) % TWO_PI;
+      return aa - bb;
+    });
+    inner.forEach(function (p) { p.key = -p.rad + uniform(0, 0.08); });
+    inner.sort(function (a, b) { return a.key - b.key; });
+    return edges.concat(inner);
+  }
 
-def intersect(A, B):
-    out = []
-    for a in A:
-        for b in B:
-            lo, hi = max(a[0], b[0]), min(a[1], b[1])
-            if hi - lo > 14:
-                out.append((lo, hi))
-    return out
+  var ORDER = build();
+  var spawned = [];
+  var nextIndex = 0;
+  var acc = 0;
+  var ANIM_MS = ANIM * TICK;
+  var CX = SIZE / 2, CYS = SIZE / 2;
 
+  function drawWord(p, now) {
+    var c = p.color;
+    var sx = CX + p.x;
+    var sy = CYS - p.y;
+    var u = clamp(p.t / ANIM_MS);
+    var e = 1 - Math.pow(1 - u, 3);
+    var px = sx + p.dx * (1 - e);
+    var py = sy - (1 - e) * LIFT;
 
-def phrase_cycle():
-    while True:
-        order = PHRASES[:]
-        rng.shuffle(order)
-        yield from order
+    ctx.font = fontStr(p.size);
+    ctx.fillStyle = rgb(mix(BGC, dim(c, 0.30), e));
+    ctx.fillText(p.text, sx + 2, sy + 3);
 
+    ctx.font = fontStr(p.size + 1);
+    ctx.fillStyle = rgb(mix(BGC, dim(c, 0.20), e * e));
+    ctx.fillText(p.text, px, py);
 
-def build():
-    cycle = phrase_cycle()
-    row_h = max(font_for(z).metrics("linespace") for z in SIZES) + 4
-    half = row_h / 2
-    placed = []
+    var col;
+    if (u >= 1) {
+      col = c;
+      if (p.shimmerUntil && p.shimmerUntil > now) col = mix(c, FLASH, 0.6);
+    } else {
+      var flash = 0.75 * Math.sin(Math.PI * clamp((u - 0.55) / 0.45));
+      col = mix(mix(BGC, c, Math.pow(e, 1.5)), FLASH, flash);
+    }
+    ctx.font = fontStr(p.size);
+    ctx.fillStyle = rgb(col);
+    ctx.fillText(p.text, px, py);
+  }
 
-    y = YMAX - half
-    while y > YMIN + half:
-        row = intersect(spans(y + half), spans(y - half))
+  var lastTime = performance.now();
+  var shimmerAt = 0;
 
-        for lo, hi in row:
-            lo += 4
-            hi -= 4
-            cur = lo + rng.uniform(0, 8)
-            line = []
+  function frame(now) {
+    var dt = Math.min(now - lastTime, 100);
+    lastTime = now;
 
-            while True:
-                fit = None
-                for _ in range(10):
-                    text = next(cycle)
-                    size = rng.choice(SIZES)
-                    w = font_for(size).measure(text)
-                    if cur + w <= hi:
-                        fit = (text, size, w)
-                        break
-                if not fit:
-                    break
-                text, size, w = fit
-                line.append([cur + w / 2, text, size, w])
-                cur += w + GAP
+    if (nextIndex < ORDER.length) {
+      acc += dt * ORDER.length / (DURATION * 1000);
+      while (acc >= 1 && nextIndex < ORDER.length) {
+        acc -= 1;
+        var p = ORDER[nextIndex++];
+        p.t = 0;
+        p.dx = uniform(-10, 10);
+        p.shimmerUntil = 0;
+        spawned.push(p);
+      }
+    }
 
-            if not line:
-                continue
+    var allDone = nextIndex >= ORDER.length;
+    spawned.forEach(function (p) {
+      if (p.t < ANIM_MS) p.t += dt;
+      if (p.t < ANIM_MS) allDone = false;
+    });
 
-            if len(line) > 1:
-                left = hi - (line[-1][0] + line[-1][3] / 2)
-                for i, it in enumerate(line):
-                    it[0] += left * i / (len(line) - 1)
-            else:
-                line[0][0] = (lo + hi) / 2
+    if (allDone && now >= shimmerAt) {
+      var s = spawned[Math.floor(Math.random() * spawned.length)];
+      s.shimmerUntil = now + 260;
+      shimmerAt = now + 140;
+    }
 
-            for i, (x, text, size, w) in enumerate(line):
-                edge = i == 0 or i == len(line) - 1
-                placed.append(dict(x=x, y=y, text=text, size=size, edge=edge))
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, SIZE, SIZE);
+    for (var i = 0; i < spawned.length; i++) drawWord(spawned[i], now);
 
-        y -= row_h
+    requestAnimationFrame(frame);
+  }
 
-    wine = (0.58, 0.0, 0.09)
-    crimson = (0.90, 0.05, 0.14)
-    blood = (0.98, 0.10, 0.16)
-    for p in placed:
-        rad = min(1.0, math_dist(p["x"], p["y"]))
-        base = mix(wine, crimson, 0.25 + 0.75 * rad)
-        base = mix(base, blood, rng.uniform(0, 0.35) + (0.3 if p["edge"] else 0))
-        p["color"] = tuple(min(1, v) for v in base)
-        p["rad"] = rad
-
-    edges = [p for p in placed if p["edge"]]
-    inner = [p for p in placed if not p["edge"]]
-    edges.sort(key=lambda p: m.atan2(p["x"], p["y"] - CY) % (2 * m.pi))
-    inner.sort(key=lambda p: -p["rad"] + rng.uniform(0, 0.08))
-    return edges + inner
-
-
-def math_dist(x, y):
-    return m.hypot(x / (16 * SC), (y - CY) / (14.5 * SC))
-
-
-FLASH = (1.0, 0.78, 0.78)
-main_ids = []
-active = []
-tick_no = 0
-
-
-def clamp(v):
-    return max(0.0, min(1.0, v))
-
-
-def spawn(p):
-    x, y = p["x"], -p["y"]
-    size, text, c = p["size"], p["text"], p["color"]
-    font = (FONT, size, "bold")
-    big = (FONT, size + 1, "bold")
-
-    shadow = cv.create_text(x + 2, y + 3, text=text, font=font, fill=BG)
-    halo = cv.create_text(x, y, text=text, font=big, fill=BG)
-    main = cv.create_text(x, y - LIFT, text=text, font=font, fill=BG)
-
-    p.update(shadow=shadow, halo=halo, main=main,
-             f=0, dx=rng.uniform(-10, 10))
-    main_ids.append((main, c))
-    active.append(p)
-
-
-def animate(p):
-    p["f"] += 1
-    u = clamp(p["f"] / ANIM)
-    e = 1 - (1 - u) ** 3
-    c = p["color"]
-    x, y = p["x"], -p["y"]
-    hover = (1 - e) * LIFT
-    px = x + p["dx"] * (1 - e)
-    py = y - hover
-
-    cv.itemconfig(p["shadow"], fill=hx(mix(BGC, dim(c, 0.30), e)))
-    cv.itemconfig(p["halo"], fill=hx(mix(BGC, dim(c, 0.20), e * e)))
-    cv.coords(p["halo"], px, py)
-
-    flash = 0.75 * math_sin(clamp((u - 0.55) / 0.45))
-    col = mix(mix(BGC, c, e ** 1.5), FLASH, flash)
-    cv.itemconfig(p["main"], fill=hx(col))
-    cv.coords(p["main"], px, py)
-
-    if u >= 1:
-        cv.coords(p["halo"], x, y)
-        cv.coords(p["main"], x, y)
-        cv.itemconfig(p["main"], fill=hx(c))
-        return False
-    return True
-
-
-def math_sin(v):
-    return m.sin(m.pi * v)
-
-
-BGC = tuple(int(BG[i:i + 2], 16) / 255 for i in (1, 3, 5))
-ORDER = build()
-items = iter(ORDER)
-RATE = len(ORDER) / (DURATION * 1000 / TICK)
-acc = 0.0
-spawning = True
-
-
-def step():
-    global spawning, acc
-    if spawning:
-        acc += RATE
-        try:
-            while acc >= 1:
-                acc -= 1
-                spawn(next(items))
-        except StopIteration:
-            spawning = False
-
-    active[:] = [p for p in active if animate(p)]
-
-    if not spawning and not active:
-        shimmer()
-        return
-    cv.after(TICK, step)
-
-
-def _safe(i, c):
-    try:
-        cv.itemconfig(i, fill=hx(c))
-    except Exception:
-        pass
-
-
-def shimmer():
-    for _ in range(1):
-        i, c = rng.choice(main_ids)
-        _safe(i, mix(c, FLASH, 0.6))
-        cv.after(260, lambda i=i, c=c: _safe(i, c))
-    cv.after(140, shimmer)
-
-
-try:
-    cv.after(200, step)
-    t.done()
-except (t.Terminator, Exception):
-    pass
+  requestAnimationFrame(function (t) { lastTime = t; frame(t); });
+})();
+</script>
+</body>
+</html>
